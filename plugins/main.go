@@ -61,11 +61,14 @@ func (r registerer) registerHandlers(_ context.Context, extra map[string]interfa
 		common.TDEILogger.Debug("Entered HTTP handler")
 		fmt.Println("Entered HTTP handler")
 
-		// In KrakenD Community Edition, backend 30x responses are followed by the gateway.
-		// To preserve browser redirect behavior for SSO entrypoints, redirect from gateway directly.
+		// KrakenD Community Edition follows backend 30x responses, so SSO redirects
+		// cannot be proxied by the default backend hop. Call auth from the gateway
+		// and return auth's Location (Keycloak) to the browser. The browser must
+		// not be sent to the auth App Service host.
 		if req.URL.Path == common.SSORedirectEndpoint || req.URL.Path == common.SSOLogoutEndpoint {
-			redirectURL := strings.TrimRight(pluginConfig.AuthServer, "/") + req.URL.RequestURI()
-			http.Redirect(w, req, redirectURL, http.StatusFound)
+			if err := utility.RelaySSORedirect(w, req, pluginConfig.AuthServer); err != nil {
+				logError(w, "Error completing SSO redirect with auth service", http.StatusBadGateway, err)
+			}
 			return
 		}
 
